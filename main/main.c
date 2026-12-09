@@ -20,6 +20,7 @@
 #include "wifi_config.h"
 #include "time_sync.h"
 #include "gold_price.h"
+#include "telegram_bot.h"
 
 static const char *TAG = "https://www.eya-display.com/";
 void lvgl_driver_init() // 初始化液晶驱动
@@ -136,12 +137,17 @@ void app_main(void)
     
     // Initialize gold price fetcher
     gold_price_init();
+
+    // Initialize Telegram payment tracker
+    telegram_bot_init();
     
     // Start LVGL task
     xTaskCreate(lvgl_task, "lvgl_task", 8192, NULL, 5, NULL);
     
-    // Start gold price update task
-    gold_price_start_task();
+        // Gold price task disabled because XAU/USD section was removed from the UI.
+
+    // Start Telegram polling task
+    telegram_bot_start_task();
     
-    ESP_LOGI(TAG, "Clock application started");
+    ESP_LOGI(TAG, "Clock + Payment picture + Telegram payment tracker started");
 }

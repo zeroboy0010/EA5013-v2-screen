@@ -5,8 +5,8 @@
 
 // WiFi Configuration
 // Change these to match your WiFi network
-#define WIFI_SSID               "BVC Staff"
-#define WIFI_PASSWORD           "BVC@staff"
+#define WIFI_SSID               "Daisaki"
+#define WIFI_PASSWORD           "12312312"
 
 // WiFi Connection Settings
 #define WIFI_MAXIMUM_RETRY      5          // Maximum retry attempts

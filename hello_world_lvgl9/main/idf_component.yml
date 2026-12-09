@@ -1,0 +1,10 @@
+## Managed components pulled by the ESP-IDF component manager.
+## Run `idf.py reconfigure` (or just `idf.py build`) to fetch them.
+dependencies:
+  idf: ">=5.1"
+  # LVGL v9 graphics library
+  lvgl/lvgl: "^9.2.0"
+  # Espressif LVGL port: handles the LVGL v9 tick, task, draw buffers and
+  # software rotation. (Touch uses the vendored components/lvgl_touch driver,
+  # so no managed touch component is needed.)
+  espressif/esp_lvgl_port: "^2.3.0"

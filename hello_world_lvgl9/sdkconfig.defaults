@@ -1,0 +1,81 @@
+# --- Target ---
+CONFIG_IDF_TARGET="esp32s3"
+
+# --- Flash: 16 MB ---
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
+
+# --- Custom partition table ---
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# --- Octal PSRAM (feeds the RGB frame buffers) ---
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_80M=y
+# Memory/cache settings below follow EA5013-v2-screen v9: code runs from flash
+# (no XIP from PSRAM), only read-only data is placed in PSRAM.
+# CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
+# CONFIG_SPIRAM_FETCH_INSTRUCTIONS is not set
+CONFIG_SPIRAM_RODATA=y
+#
+# NOTE: PSRAM 120 MHz is NOT usable here. Flash and PSRAM share the MSPI core
+# clock; 120 MHz PSRAM needs a 240 MHz core clock, and a static assert requires
+# core_clk/flash_clk to be a power of 2 (240/80 = 3 -> build error). It would
+# force flash to 120 MHz too, and both at 120 MHz is experimental and prone to
+# temperature-related crashes -- a bad trade for an always-on frame.
+
+# --- LCD RGB panel: PSRAM frame buffer, no bounce buffers (as v9) ---
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# v9 leaves the LCD / GDMA interrupts out of IRAM.
+# CONFIG_LCD_RGB_ISR_IRAM_SAFE is not set
+# CONFIG_GDMA_ISR_IRAM_SAFE is not set
+CONFIG_PERIPH_CTRL_FUNC_IN_IRAM=y
+# Do NOT force a DMA restart every VSYNC. In IDF 5.4 that mode never resets the
+# bounce-buffer EOF counter, so the refill ISR's buffer parity drifts every frame
+# and it overwrites the buffer being sent -> constant trembling. Without it the
+# driver restarts only after a real underrun (and then resets the counter).
+# CONFIG_LCD_RGB_RESTART_IN_VSYNC is not set
+
+# --- Main task stack: app_main shows the saved image on boot, which probes it
+# (lv_image_decoder_get_info -> TJpgDec 4 KB stack buffer) and renders it via
+# lv_snapshot_take() on this stack. 6 KB overflows; give it 24 KB. ---
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576
+
+# --- LVGL v9 configuration (via the managed component's Kconfig) ---
+# 16-bit color to match the RGB565 panel.
+CONFIG_LV_COLOR_DEPTH_16=y
+# Fonts used by the UI.
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+# Perf overlay OFF: it repaints a corner every second, and with the image cache
+# disabled that forces a full re-decode of the photo each time -> visible glitches.
+CONFIG_LV_USE_SYSMON=y
+# CONFIG_LV_USE_PERF_MONITOR is not set
+# Snapshot: render the decoded+scaled image to a full-color buffer so we can
+# ordered-dither it down to RGB565 (the panel is 16-bit -> gradients band).
+CONFIG_LV_USE_SNAPSHOT=y
+# Image decoders for uploaded photos:
+#   TJpgDec streams JPEG in 8x8 blocks (fits the small builtin heap).
+#   LodePNG decodes the whole PNG via lv_malloc (needs a large heap - see below).
+CONFIG_LV_USE_TJPGD=y
+CONFIG_LV_USE_LODEPNG=y
+# The uploaded photo is saved to SPIFFS and loaded as a file via LVGL's POSIX FS
+# driver: letter 'S' (83) maps to the /spiffs mount. Decoders stream from the
+# file, and the photo persists across reboots.
+CONFIG_LV_USE_FS_POSIX=y
+CONFIG_LV_FS_POSIX_LETTER=83
+CONFIG_LV_FS_POSIX_PATH="/spiffs"
+CONFIG_LV_FS_POSIX_CACHE_SIZE=0
+# LVGL uses a CUSTOM allocator (main/lvgl_mem_psram.c) that puts every LVGL
+# allocation in PSRAM. The builtin 64 KB heap can't hold a ~1 MB image decode,
+# and the default C heap prefers internal RAM (only ~140 KB free) so lodepng
+# runs out. Routing LVGL to PSRAM (8 MB) fixes both and frees internal RAM.
+CONFIG_LV_USE_BUILTIN_MALLOC=n
+CONFIG_LV_USE_CLIB_MALLOC=n
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+
+# --- Data cache: 32 KB with 32-byte lines, as EA5013-v2-screen v9. ---
+CONFIG_ESP32S3_DATA_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_32B=y

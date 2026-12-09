@@ -25,4 +25,8 @@
 #define STATUS_FONT_SIZE         14        // Small font for status
 #define PRICE_FONT_SIZE          16        // Font for gold price
 
+// KHQR payload that will be rendered on-screen as QR code
+// Replace this with your production KHQR string.
+#define KHQR_PAYLOAD             "0002010102125204599953031165802KH5923NA KIMHOIR6007PHNOM PEH6304A13B"
+
 #endif // CLOCK_CONFIG_H
