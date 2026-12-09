@@ -23,7 +23,7 @@
  *  12 MHz -> ~25 Hz (factory value), 16 MHz -> ~34 Hz (trembled).
  * Like EA5013-v2-screen v9 there are no bounce buffers: the DMA reads the
  * PSRAM frame buffer directly. */
-#define LCD_PIXEL_CLOCK_HZ  (10 * 1000 * 1000)  /* EA5013-v2-screen v9 value (main.c: pclk = 10 MHz) */
+#define LCD_PIXEL_CLOCK_HZ  (8 * 1000 * 1000)  /* EA5013-v2-screen v9 value (main.c: pclk = 10 MHz) */
 #define LCD_HSYNC_BACK_PORCH   (30)
 #define LCD_HSYNC_FRONT_PORCH  (12)
 #define LCD_HSYNC_PULSE_WIDTH  (6)

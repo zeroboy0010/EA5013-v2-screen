@@ -12,8 +12,48 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_lvgl_port.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "display";
+
+/* ---------------------------------------------------------------------------
+ * VSYNC-synchronised flush, ported from the factory driver
+ * (EA5013-v2-screen official_from_factory, components/lvgl/porting/
+ * lv_port_disp.c, CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM).
+ *
+ * The panel scans a single PSRAM frame buffer continuously. Copying new pixels
+ * into it at a random moment shows a half-old/half-new frame (tearing, a brief
+ * flash). Instead, each flush signals "GUI ready", waits until the panel's next
+ * VSYNC, and only then copies the area into the frame buffer.
+ * ------------------------------------------------------------------------- */
+static esp_lcd_panel_handle_t s_panel;
+static SemaphoreHandle_t      s_sem_vsync_end;
+static SemaphoreHandle_t      s_sem_gui_ready;
+
+static bool IRAM_ATTR on_vsync(esp_lcd_panel_handle_t panel,
+                               const esp_lcd_rgb_panel_event_data_t *edata,
+                               void *user_ctx)
+{
+    BaseType_t woken = pdFALSE;
+    if (xSemaphoreTakeFromISR(s_sem_gui_ready, &woken) == pdTRUE) {
+        xSemaphoreGiveFromISR(s_sem_vsync_end, &woken);
+    }
+    return woken == pdTRUE;
+}
+
+static void flush_vsync(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    xSemaphoreGive(s_sem_gui_ready);
+    /* One frame is ~40-60 ms at 8-12 MHz; the timeout only guards against a
+     * stalled panel, as in the factory code. */
+    if (xSemaphoreTake(s_sem_vsync_end, pdMS_TO_TICKS(200)) != pdTRUE) {
+        ESP_LOGW(TAG, "VSYNC wait timed out");
+    }
+    esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1,
+                              area->x2 + 1, area->y2 + 1, px);
+    lv_display_flush_ready(disp);
+}
 
 /* ---------------------------------------------------------------------------
  * LVGL custom allocator -> PSRAM.
@@ -155,6 +195,19 @@ lv_display_t *display_init(void)
         ESP_LOGE(TAG, "lvgl_port_add_disp_rgb failed");
         return NULL;
     }
+
+    /* Replace the port's immediate flush with the factory VSYNC-synced one.
+     * Registering our on_vsync replaces the port's VSYNC callback, which it
+     * only needs for full_refresh/direct mode (not used here). */
+    s_panel = panel;
+    s_sem_vsync_end = xSemaphoreCreateBinary();
+    s_sem_gui_ready = xSemaphoreCreateBinary();
+    assert(s_sem_vsync_end && s_sem_gui_ready);
+    const esp_lcd_rgb_panel_event_callbacks_t cbs = { .on_vsync = on_vsync };
+    ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(panel, &cbs, NULL));
+    lvgl_port_lock(0);
+    lv_display_set_flush_cb(disp, flush_vsync);
+    lvgl_port_unlock();
 
     ESP_LOGI(TAG, "LVGL v9 display registered (portrait %dx%d)",
              (int)lv_display_get_horizontal_resolution(disp),

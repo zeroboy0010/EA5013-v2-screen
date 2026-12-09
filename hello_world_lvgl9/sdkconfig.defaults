@@ -46,6 +46,8 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=24576
 # --- LVGL v9 configuration (via the managed component's Kconfig) ---
 # 16-bit color to match the RGB565 panel.
 CONFIG_LV_COLOR_DEPTH_16=y
+# Check for screen changes every 10 ms (factory lv_conf.h LV_DISP_DEF_REFR_PERIOD).
+CONFIG_LV_DEF_REFR_PERIOD=10
 # Fonts used by the UI.
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
