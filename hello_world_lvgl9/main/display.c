@@ -27,6 +27,7 @@ static const char *TAG = "display";
  * flash). Instead, each flush signals "GUI ready", waits until the panel's next
  * VSYNC, and only then copies the area into the frame buffer.
  * ------------------------------------------------------------------------- */
+#if CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM && !CONFIG_EXAMPLE_DOUBLE_FB
 static esp_lcd_panel_handle_t s_panel;
 static SemaphoreHandle_t      s_sem_vsync_end;
 static SemaphoreHandle_t      s_sem_gui_ready;
@@ -54,6 +55,7 @@ static void flush_vsync(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
                               area->x2 + 1, area->y2 + 1, px);
     lv_display_flush_ready(disp);
 }
+#endif /* CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM && !CONFIG_EXAMPLE_DOUBLE_FB */
 
 /* ---------------------------------------------------------------------------
  * LVGL custom allocator -> PSRAM.
@@ -110,10 +112,14 @@ static esp_lcd_panel_handle_t rgb_panel_init(void)
         .clk_src = LCD_CLK_SRC_DEFAULT,
         .data_width = 16,                 /* RGB565 -> 16 data lines */
         .psram_trans_align = 64,
-        .num_fbs = 1,                     /* single frame buffer in PSRAM (as EA5013-v2-screen v9) */
-        /* No bounce buffers, as in EA5013-v2-screen v9: the DMA reads the PSRAM
-         * frame buffer directly. If the picture shifts sideways under Wi-Fi or
-         * flash load, bounce buffers (+ XIP_FROM_PSRAM, IRAM-safe ISRs) are the fix. */
+#if CONFIG_EXAMPLE_DOUBLE_FB
+        .num_fbs = 2,                     /* two PSRAM frame buffers, swapped at VSYNC */
+#else
+        .num_fbs = 1,                     /* single PSRAM frame buffer (factory default) */
+#endif
+#if CONFIG_EXAMPLE_USE_BOUNCE_BUFFER
+        .bounce_buffer_size_px = LCD_BOUNCE_BUFFER_LINES * LCD_H_RES,
+#endif
         .disp_gpio_num = GPIO_NUM_NC,
         .pclk_gpio_num = GPIO_LCD_PCLK,
         .vsync_gpio_num = GPIO_LCD_VSYNC,
@@ -173,7 +179,12 @@ lv_display_t *display_init(void)
      * so we use it and keep the UI portrait. */
     const lvgl_port_display_cfg_t disp_cfg = {
         .panel_handle = panel,
-        .buffer_size = LCD_H_RES * LCD_V_RES, /* full-screen draw buffers (as EA5013-v2-screen v9) */
+#if CONFIG_EXAMPLE_DOUBLE_FB
+        /* LVGL renders straight into the panel's two frame buffers. */
+        .buffer_size = LCD_H_RES * LCD_V_RES,
+#else
+        .buffer_size = LCD_H_RES * LCD_DRAW_BUF_LINES, /* see display_pins.h */
+#endif
         .double_buffer = true,
         .hres = LCD_H_RES,                /* native portrait resolution */
         .vres = LCD_V_RES,
@@ -181,12 +192,15 @@ lv_display_t *display_init(void)
         .flags = {
             .buff_spiram = true,
             .sw_rotate = false,
+#if CONFIG_EXAMPLE_DOUBLE_FB
+            .full_refresh = true,         /* keeps both frame buffers in sync */
+#endif
         },
     };
     const lvgl_port_display_rgb_cfg_t rgb_cfg = {
         .flags = {
-            .bb_mode = false,
-            .avoid_tearing = false,
+            .bb_mode = CONFIG_EXAMPLE_USE_BOUNCE_BUFFER,
+            .avoid_tearing = CONFIG_EXAMPLE_DOUBLE_FB,
         },
     };
 
@@ -196,9 +210,17 @@ lv_display_t *display_init(void)
         return NULL;
     }
 
+    ESP_LOGI(TAG, "options: AVOID_TEAR_WITH_SEM=%d DOUBLE_FB=%d BOUNCE_BUFFER=%d "
+             "draw_buf_lines=%d pclk=%d Hz",
+             CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM, CONFIG_EXAMPLE_DOUBLE_FB,
+             CONFIG_EXAMPLE_USE_BOUNCE_BUFFER,
+             CONFIG_EXAMPLE_DOUBLE_FB ? LCD_V_RES : LCD_DRAW_BUF_LINES,
+             LCD_PIXEL_CLOCK_HZ);
+
+#if CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM && !CONFIG_EXAMPLE_DOUBLE_FB
     /* Replace the port's immediate flush with the factory VSYNC-synced one.
      * Registering our on_vsync replaces the port's VSYNC callback, which it
-     * only needs for full_refresh/direct mode (not used here). */
+     * only needs for full_refresh/direct mode (DOUBLE_FB, not used here). */
     s_panel = panel;
     s_sem_vsync_end = xSemaphoreCreateBinary();
     s_sem_gui_ready = xSemaphoreCreateBinary();
@@ -208,6 +230,7 @@ lv_display_t *display_init(void)
     lvgl_port_lock(0);
     lv_display_set_flush_cb(disp, flush_vsync);
     lvgl_port_unlock();
+#endif
 
     ESP_LOGI(TAG, "LVGL v9 display registered (portrait %dx%d)",
              (int)lv_display_get_horizontal_resolution(disp),

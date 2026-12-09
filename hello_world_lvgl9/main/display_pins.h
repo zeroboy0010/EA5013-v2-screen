@@ -23,7 +23,7 @@
  *  12 MHz -> ~25 Hz (factory value), 16 MHz -> ~34 Hz (trembled).
  * Like EA5013-v2-screen v9 there are no bounce buffers: the DMA reads the
  * PSRAM frame buffer directly. */
-#define LCD_PIXEL_CLOCK_HZ  (8 * 1000 * 1000)  /* EA5013-v2-screen v9 value (main.c: pclk = 10 MHz) */
+#define LCD_PIXEL_CLOCK_HZ  (12 * 1000 * 1000)  /* EA5013-v2-screen v9 value (main.c: pclk = 10 MHz) */
 #define LCD_HSYNC_BACK_PORCH   (30)
 #define LCD_HSYNC_FRONT_PORCH  (12)
 #define LCD_HSYNC_PULSE_WIDTH  (6)
@@ -34,6 +34,44 @@
  * false for this panel. Earlier, with other settings, false gave a trembling
  * "shadow"; if that comes back at 10 MHz, flip this to true. */
 #define LCD_PCLK_ACTIVE_NEG    (false)
+
+/* ---------------- Display driver options (as the factory lv_port_disp.c) ----
+ * Set each to 1 or 0 and rebuild. Same names as EA5013-v2-screen
+ * official_from_factory, so settings can be compared 1:1.
+ */
+
+/* 1: each flush waits for the panel's next VSYNC before copying pixels into the
+ *    frame buffer (factory default). Avoids half-old/half-new frames.
+ * 0: copy immediately (esp_lvgl_port default).
+ * Ignored when CONFIG_EXAMPLE_DOUBLE_FB = 1 (that mode syncs on its own). */
+#ifndef CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM
+#define CONFIG_EXAMPLE_AVOID_TEAR_EFFECT_WITH_SEM 1
+#endif
+
+/* 1: two frame buffers in PSRAM; LVGL draws the WHOLE screen into the hidden
+ *    one and the panel switches to it at VSYNC (full refresh, no tearing).
+ *    Uses ~1.6 MB PSRAM and ignores LCD_DRAW_BUF_LINES.
+ * 0: one frame buffer + separate LVGL draw buffers (factory default). */
+#ifndef CONFIG_EXAMPLE_DOUBLE_FB
+#define CONFIG_EXAMPLE_DOUBLE_FB 1
+#endif
+
+/* 1: the DMA streams the screen from small internal-RAM "bounce" buffers that
+ *    an ISR refills from the PSRAM frame buffer. Steadier picture when the CPU
+ *    or Wi-Fi also use PSRAM, costs ~13 KB internal RAM.
+ *    Best with CONFIG_LCD_RGB_ISR_IRAM_SAFE=y in sdkconfig.
+ * 0: the DMA reads the PSRAM frame buffer directly (factory default). */
+#ifndef CONFIG_EXAMPLE_USE_BOUNCE_BUFFER
+#define CONFIG_EXAMPLE_USE_BOUNCE_BUFFER 1
+#endif
+/* Bounce buffer height. Must divide 854 (= 2 x 7 x 61) and give an EVEN number
+ * of chunks per frame: 7 lines -> 122 chunks. */
+#define LCD_BOUNCE_BUFFER_LINES   (7)
+
+/* LVGL draw buffer height in lines (x2 buffers, in PSRAM), when DOUBLE_FB = 0.
+ * 854 = full screen. The factory driver used 700. Smaller = less PSRAM
+ * traffic; with AVOID_TEAR each chunk waits one VSYNC, so redraws take longer. */
+#define LCD_DRAW_BUF_LINES        (LCD_V_RES)
 
 /* ---------------- Control / sync pins ---------------- */
 #define GPIO_LCD_BL     (GPIO_NUM_1)
